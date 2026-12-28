@@ -1,0 +1,6 @@
+{
+  "_comment": "Source-system codes to ours, per column (etl-design section 3). Codes not listed pass through unchanged. The MVP's generated extracts already use our codes.",
+  "province": {},
+  "product_type": {},
+  "status": {}
+}

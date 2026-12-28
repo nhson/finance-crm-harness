@@ -1,0 +1,386 @@
+{
+  "info": {
+    "name": "Finance CRM API (facade)",
+    "description": "Every endpoint of the facade, from `facade/openapi.yaml`. Pick an environment (local or VPS) and set its three keys, one per caller, since each key may call only its own system's endpoints: `webformKey` (Leads), `etlKey` (People, Financial Accounts) and `serviceKey` (Cases), from `FACADE_API_KEYS` (local: `compose/.env`; VPS: the `SERVICE_HEX_32_FACADE…` values in Coolify).\n\nRun the folders top to bottom: People and Financial Accounts create the customer `CIF-POSTMAN-0001` and account `LN-POSTMAN-0001` that the Case uses. Every request is safe to repeat. The records are test data: never run this against an instance with real customers.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": { "type": "noauth" },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3100" },
+    { "key": "customerId", "value": "CIF-POSTMAN-0001" },
+    { "key": "accountNo", "value": "LN-POSTMAN-0001" },
+    { "key": "leadIdempotencyKey", "value": "" },
+    { "key": "caseIdempotencyKey", "value": "" },
+    { "key": "personId", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": ["pm.request.headers.upsert({ key: 'X-Request-Id', value: 'postman-' + Date.now() });"]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Operations",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/health", "host": ["{{baseUrl}}"], "path": ["health"] },
+            "description": "Needs no key. 200 only when the facade reaches Twenty with its Integration key; 503 otherwise."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 ok', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('ok');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "People",
+      "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{etlKey}}", "type": "string" }] },
+      "item": [
+        {
+          "name": "Upsert a Person by customer ID",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/v1/people/{{customerId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "people", "{{customerId}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Trần Thị Postman\",\n  \"phone\": \"0987 000 001\",\n  \"nationalId\": \"079188000001\",\n  \"email\": \"postman.test@example.com\",\n  \"dateOfBirth\": \"1988-04-12\",\n  \"province\": \"HO_CHI_MINH\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "description": "The source system is the truth: given fields are overwritten. Match by externalId, then phone, then national ID. 201 created, 200 updated or unchanged. `result` says whether anything was written."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 or 201 with a personId', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.personId).to.be.a('string');",
+                  "  pm.expect(body.result).to.be.oneOf(['created', 'updated', 'unchanged']);",
+                  "  pm.collectionVariables.set('personId', body.personId);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Financial Accounts",
+      "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{etlKey}}", "type": "string" }] },
+      "item": [
+        {
+          "name": "Upsert one account",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/v1/financial-accounts/{{accountNo}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "financial-accounts", "{{accountNo}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"holderExternalId\": \"{{customerId}}\",\n  \"productType\": \"LOAN\",\n  \"productName\": \"Vay tiêu dùng tín chấp\",\n  \"status\": \"ACTIVE\",\n  \"limitOrPrincipal\": 50000000,\n  \"outstandingBalance\": 32500000,\n  \"nextDueDate\": \"2027-01-15\",\n  \"daysPastDue\": 0,\n  \"lastPaymentDate\": \"2026-12-15\",\n  \"lastPaymentAmount\": 2450000,\n  \"openedDate\": \"2025-06-01\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "description": "The holder must exist: send the Person first, or get 422 PERSON_NOT_RESOLVED. A repeat reports `unchanged`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 or 201 with a financialAccountId', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "  pm.expect(pm.response.json().financialAccountId).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upsert a batch (up to 500)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": {
+              "raw": "{{baseUrl}}/v1/financial-accounts:batch",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "financial-accounts:batch"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"batchId\": \"postman-batch-0001\",\n  \"records\": [\n    {\n      \"accountNo\": \"CC-POSTMAN-0001\",\n      \"holderExternalId\": \"{{customerId}}\",\n      \"productType\": \"CARD\",\n      \"productName\": \"Thẻ tín dụng Classic\",\n      \"status\": \"ACTIVE\",\n      \"limitOrPrincipal\": 30000000,\n      \"outstandingBalance\": 4200000,\n      \"nextDueDate\": \"2027-01-05\",\n      \"daysPastDue\": 0,\n      \"openedDate\": \"2024-03-10\"\n    },\n    {\n      \"accountNo\": \"LN-POSTMAN-9999\",\n      \"holderExternalId\": \"CIF-DOES-NOT-EXIST\",\n      \"productType\": \"LOAN\",\n      \"status\": \"ACTIVE\"\n    }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "description": "Each record is saved on its own. The second record here is rejected on purpose (no such holder), to show `rejects`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with one record loaded and one rejected', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.received).to.eql(2);",
+                  "  pm.expect(body.created + body.updated + body.unchanged).to.eql(1);",
+                  "  pm.expect(body.rejected).to.eql(1);",
+                  "  pm.expect(body.rejects[0].code).to.eql('PERSON_NOT_RESOLVED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Leads",
+      "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{webformKey}}", "type": "string" }] },
+      "item": [
+        {
+          "name": "Create a Lead",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{leadIdempotencyKey}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/v1/leads", "host": ["{{baseUrl}}"], "path": ["v1", "leads"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Nguyễn Văn Postman\",\n  \"phone\": \"0912 000 002\",\n  \"productType\": \"LOAN\",\n  \"source\": \"WEB_FORM\",\n  \"email\": \"postman.lead@example.com\",\n  \"productName\": \"Vay tiêu dùng tín chấp\",\n  \"amount\": 50000000,\n  \"note\": \"Postman test: delete me\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "description": "Finds the Person by phone, then national ID, or creates one; adds an Opportunity in stage New with no owner. `match`: new, existing or ambiguous. The pre-request script makes a fresh Idempotency-Key each run."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.collectionVariables.set('leadIdempotencyKey', 'postman-lead-' + Date.now());"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 created', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.match).to.be.oneOf(['new', 'existing', 'ambiguous']);",
+                  "  pm.collectionVariables.set('leadResponse', JSON.stringify(body));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replay the same Lead (idempotent)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{leadIdempotencyKey}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/v1/leads", "host": ["{{baseUrl}}"], "path": ["v1", "leads"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Nguyễn Văn Postman\",\n  \"phone\": \"0912 000 002\",\n  \"productType\": \"LOAN\",\n  \"source\": \"WEB_FORM\",\n  \"email\": \"postman.lead@example.com\",\n  \"productName\": \"Vay tiêu dùng tín chấp\",\n  \"amount\": 50000000,\n  \"note\": \"Postman test: delete me\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "description": "Same key and body as the request before it: 200 with the original result, nothing created. A different body with this key would get 409 IDEMPOTENCY_CONFLICT."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with the original result', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.eql(JSON.parse(pm.collectionVariables.get('leadResponse')));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid Lead (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "postman-invalid-{{$timestamp}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/v1/leads", "host": ["{{baseUrl}}"], "path": ["v1", "leads"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Nguyễn Văn Postman\",\n  \"phone\": \"12345\",\n  \"productType\": \"LOAN\",\n  \"source\": \"WEB_FORM\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "description": "A bad phone number: shows the error body, with `field` naming the bad field."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 VALIDATION_FAILED on phone', () => {",
+                  "  pm.response.to.have.status(422);",
+                  "  const { error } = pm.response.json();",
+                  "  pm.expect(error.code).to.eql('VALIDATION_FAILED');",
+                  "  pm.expect(error.field).to.eql('phone');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Cases",
+      "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{serviceKey}}", "type": "string" }] },
+      "item": [
+        {
+          "name": "Create a Case (by customer ID)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{caseIdempotencyKey}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/v1/cases", "host": ["{{baseUrl}}"], "path": ["v1", "cases"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"person\": { \"externalId\": \"{{customerId}}\" },\n  \"type\": \"CARD_REQUEST\",\n  \"subject\": \"Postman test: khách báo mất thẻ\",\n  \"description\": \"Khách gọi hotline, đề nghị khoá thẻ\",\n  \"accountNo\": \"{{accountNo}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "description": "The Person must already exist; give exactly one of `id`, `externalId` or `phone`. `accountNo`, if given, must belong to that Person. Created Open, with no owner."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.collectionVariables.set('caseIdempotencyKey', 'postman-case-' + Date.now());"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 with a caseId', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().caseId).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create a Case (by phone)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "postman-case-phone-{{$timestamp}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/v1/cases", "host": ["{{baseUrl}}"], "path": ["v1", "cases"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"person\": { \"phone\": \"+84987000001\" },\n  \"type\": \"ENQUIRY\",\n  \"subject\": \"Postman test: hỏi lịch trả nợ\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "description": "The same Person, found by phone. 422 PERSON_NOT_RESOLVED if no Person, or several, have this phone."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 with a caseId', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().caseId).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create a Case (by Person id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "postman-case-id-{{$timestamp}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/v1/cases", "host": ["{{baseUrl}}"], "path": ["v1", "cases"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"person\": { \"id\": \"{{personId}}\" },\n  \"type\": \"COMPLAINT\",\n  \"subject\": \"Postman test: khiếu nại phí\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "description": "The same Person, by the CRM's own id (`personId` is set by the People request)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 with a caseId', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().caseId).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

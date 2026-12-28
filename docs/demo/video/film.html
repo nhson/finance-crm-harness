@@ -1,0 +1,38 @@
+<!DOCTYPE html><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=block">
+<style>*{box-sizing:border-box}body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#fff;color:#0c0d10;font:30px/1.45 "Be Vietnam Pro"}
+#p{position:absolute;inset:0 auto 0 0;width:500px;padding:64px 44px;background:var(--c);color:var(--on)}
+#r{font-weight:600;font-size:26px;line-height:1.35;margin-bottom:56px}#r b{display:block;font-weight:800;font-size:32px}
+h1{font-weight:800;font-size:50px;line-height:1.15;margin:0 0 26px;text-wrap:balance}#s{margin:0}
+#w{position:absolute;left:540px;top:120px;width:1340px;height:788.2px;overflow:hidden;border:2px solid #c9ccd3;border-radius:10px;background:#fff}
+#in{position:absolute;inset:0;transform-origin:0 0}#in img{width:100%;height:100%;display:block}
+#o{position:absolute;inset:0}.b{position:absolute;border:5px solid var(--c);border-radius:8px}
+#l{position:absolute;left:540px;right:40px;top:940px;display:flex;gap:44px;font-weight:600;font-size:29px}#l div{display:flex;gap:14px;align-items:center}
+i{font-style:normal;width:44px;height:44px;border-radius:50%;background:var(--c);color:var(--on);display:grid;place-items:center;font-weight:800;font-size:24px;flex:none}.b i{position:absolute;top:calc(50% - 22px);left:calc(100% + 8px)}.b i.l{left:auto;right:calc(100% + 8px)}.b i.k{left:auto;right:8px;top:8px}
+#q{position:absolute;left:540px;top:50px;width:1340px;display:flex;gap:6px}#q u{flex:1;height:14px}
+#m{position:absolute;inset:0;padding:110px 120px;background:#fff}#m h1{font-size:92px;line-height:1.1;margin:0 0 24px}#m p{font-size:36px;max-width:1300px;margin:0}
+#m svg{position:absolute;left:0;top:500px}#m text{font:600 32px "Be Vietnam Pro"}#m text+text{font-weight:400;font-size:27px;fill:#53565e}</style>
+<div id="p"><div id="r"></div><h1 id="t"></h1><p id="s"></p></div><div id="q"></div><div id="w"><div id="in"></div><div id="o"></div></div><div id="l"></div><div id="m"></div>
+<script src="scenes.js"></script><script>
+const R=[['Chăm sóc khách hàng','Đặng Hữu Long','#e6261f','#fff'],['Bán hàng','Nguyễn Văn An','#0a5cff','#fff'],['Quản lý','Trần Minh Quân','#ffb400','#0c0d10']];
+const $=i=>document.getElementById(i),W=1340,H=788.2,cl=x=>Math.min(1,Math.max(0,x)),e=x=>{x=cl(x);return x*x*(3-2*x)},r3=x=>+x.toFixed(3);
+const P=[[150,60],[480,60],[800,190],[1120,320],[1440,320],[1700,190]],PC=[0,2,1,1,2],PT=[['Khách hỏi lãi suất','Long'],['Giới thiệu','Long'],['Giao khách','Quân'],['Gọi khách','An'],['Nộp hồ sơ','An'],['Theo dõi','Quân']];
+let cur=-1;
+function cam(s){const m=s.marks,l=Math.min(...m.map(k=>k[1])),t=Math.min(...m.map(k=>k[2])),r=Math.max(...m.map(k=>k[1]+k[3])),b=Math.max(...m.map(k=>k[2]+k[4]));
+ const z=Math.max(1,Math.min(1.5,100/(r-l+14),100/(b-t+14)));const f=(c)=>Math.min(0,Math.max(100-100*z,50-c*z));return[z,f((l+r)/2),f((t+b)/2)]}
+async function load(i){cur=i;const s=SCENES[i];$('m').style.display=s.map?'':'none';if(s.map){$('m').innerHTML=`<h1>${s.t}</h1><p>${s.say}</p><svg width="1920" height="480"></svg>`.replace("<svg",`<small style="position:absolute;left:120px;bottom:44px;font-size:24px;color:#53565e">Khách hàng và số liệu trong video đều được tạo ra để minh hoạ.</small><svg`);return}
+ const[a,b,c,on]=R[s.role];document.body.style.setProperty('--c',c);document.body.style.setProperty('--on',on);
+ $('r').innerHTML=`<b>${a}</b>${b}`;$('t').textContent=s.t;$('s').textContent=s.say;
+ $('q').innerHTML=SCENES.map((x,j)=>x.map?'':`<u style="background:${j<=i?R[x.role][2]:'#e3e5ea'}"></u>`).join('');
+ $('in').innerHTML=`<img src="../page/img/${s.img}.webp">`;await $('in').firstChild.decode();
+ $('l').innerHTML=s.marks.map((k,j)=>`<div><i>${j+1}</i>${k[0]}</div>`).join('')}
+// The picture at time t of a scene lasting d seconds. Returns its state, so equal frames are drawn once.
+function state(i,t,d){const s=SCENES[i];if(s.map)return{i,o:r3(i?e(t/.4):1),g:r3(e((t-.5)/(Math.min(d-1.5,4.5)))*5)};
+ return{i,n:r3(e(t/.35)*e((d-t)/.2)),z:r3(e((t-.9)/1)),m:s.marks.map((_,j)=>r3(e((t-1.7-j*Math.max(.9,(d-3.4)/s.marks.length))/.3)))}}
+function paint(x){const s=SCENES[x.i];if(s.map){$('m').style.opacity=x.o;const g=x.g;let h='';
+  for(let k=0;k<5;k++){const f=cl(g-k);if(!f)continue;const[a,b]=P[k],[c,d]=P[k+1],D=Math.abs(d-b),mx=c-D-14,pts=[[a,b],[mx,b],[c-14,d],[c,d]],q=[mx-a,Math.hypot(c-14-mx,d-b),14],L=q[0]+q[1]+q[2];
+   const col=R[PC[k]][2],prev=R[k===1||k===0?0:k===2?2:1][2];h+=`<path d="M${pts.map(v=>v.join(' ')).join('L')}" stroke="${prev}" stroke-dasharray="${L*f} 9999"/>`;if(col!==prev&&L*f>q[0])h+=`<path d="M${pts.slice(1).map(v=>v.join(' ')).join('L')}" stroke="${col}" stroke-dasharray="${L*f-q[0]} 9999"/>`}
+  $('m').lastChild.innerHTML=`<g fill="none" stroke-width="22" stroke-linejoin="round">${h}</g>`+P.map(([a,b],k)=>{const v=cl((g-k)*4+1);return v?`<g opacity="${v}"><circle cx="${a}" cy="${b}" r="22" fill="#fff" stroke="#0c0d10" stroke-width="11"/><text x="${a-22}" y="${b+72}">${PT[k][0]}</text><text x="${a-22}" y="${b+110}">${PT[k][1]}</text></g>`:''}).join('');return}
+ const[Z,X,Y]=cam(s),z=1+(Z-1)*x.z,l=X*x.z,t=Y*x.z;$('in').style.opacity=x.n;$('o').style.opacity=x.n;$('in').style.transform=`translate(${l/100*W}px,${t/100*H}px) scale(${z})`;
+ $('o').innerHTML=s.marks.map((k,j)=>{const a=Math.max(4,(k[1]*z+l)/100*W-9),b=Math.max(4,(k[2]*z+t)/100*H-7),c=Math.min(W-8,((k[1]+k[3])*z+l)/100*W+9),d=Math.min(H-8,((k[2]+k[4])*z+t)/100*H+7);return`<div class="b" style="opacity:${x.m[j]};left:${a}px;top:${b}px;width:${c-a}px;height:${d-b}px"><i class="${c>W-60?(a<60?'k':'l'):''}">${j+1}</i></div>`}).join('');
+ [...$('l').children].forEach((n,j)=>n.style.opacity=x.m[j])}
+</script>

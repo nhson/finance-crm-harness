@@ -1,0 +1,65 @@
+# The Daily Extract pipeline (ADR 0008): its own Compose project, separate from the CRM stack.
+# It reaches the CRM only through the facade, at FACADE_URL, with the facade's etl caller key.
+name: crm-pipeline
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:?run make pipeline-env}
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  airflow:
+    build: .
+    image: finance-crm/pipeline:local
+    # Scheduler, DAG processor, triggerer and API server in one container: enough for one daily DAG.
+    command: standalone
+    user: "${AIRFLOW_UID:-50000}:0"
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD}@db/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Ho_Chi_Minh
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: admin:admin
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/secrets/passwords.json
+      PYTHONPATH: /opt/airflow/dags
+      FACADE_URL: ${FACADE_URL:-http://host.docker.internal:3100}
+      FACADE_API_KEY: ${FACADE_API_KEY:?the etl key from compose/.env; run through make}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      LANDING_DIR: /opt/airflow/data/landing
+      OUT_DIR: /opt/airflow/data/out
+      CODE_MAPPING: /opt/airflow/config/code-mapping.json
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./config:/opt/airflow/config:ro
+      - ./tests:/opt/airflow/tests:ro
+      - ./e2e:/opt/airflow/e2e:ro
+      - ./data:/opt/airflow/data
+      - ./.secrets:/opt/airflow/secrets
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-3200}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  airflow-db:

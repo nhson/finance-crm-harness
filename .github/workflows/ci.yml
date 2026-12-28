@@ -1,0 +1,99 @@
+# CI: the checks that need no running stack. Runs on every pull request and on every push to main.
+# A green run on a push to main can start a deploy: see deploy/github-deploy.example.yml.
+#
+# Not run here: `make e2e`, `make pipeline-e2e` and `make seed`. They need the whole Twenty stack
+# (Twenty, PostgreSQL, Redis, bootstrap and apply), which is too heavy and slow for CI. Run them
+# locally before merging a change that touches the CRM's behaviour (docs/runbook.md).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the run it supersedes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  facade:
+    name: Facade (unit tests, typecheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: facade
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # As facade/Dockerfile (node:24-alpine) and facade/package.json (engines >=24.5).
+          node-version: 24
+          cache: npm
+          cache-dependency-path: facade/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit
+
+  seed:
+    name: Seed and settings tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # No dependencies: the seed and the placeholder settings use Node's own modules only.
+      - run: node --test 'scripts/seed/*.test.mjs' 'scripts/lib/*.test.mjs'
+
+  twenty-app:
+    name: Twenty App (typecheck, logic tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: twenty-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: twenty-app/.nvmrc
+      # Yarn 4, as pinned by packageManager in twenty-app/package.json.
+      - run: corepack enable
+      - name: Find the Yarn cache folder
+        id: yarn-cache
+        run: echo "dir=$(corepack yarn config get cacheFolder)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.yarn-cache.outputs.dir }}
+          key: yarn-${{ runner.os }}-${{ hashFiles('twenty-app/yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+      - run: corepack yarn install --immutable
+      - run: corepack yarn typecheck
+      # The pure logic (working hours, routing...) runs on Node directly, which strips the types.
+      - run: corepack yarn test
+
+  pipeline:
+    name: Pipeline (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # Exactly what developers run: builds the pipeline's Airflow image (pipeline/Dockerfile,
+      # Airflow 3 on Python 3.12, with pytest) and runs pipeline/tests inside it. No stack needed.
+      - run: make pipeline-test
+
+  deploy-compose:
+    name: Deploy compose file parses
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      # deploy/.env.example holds placeholders and dummy values for Coolify's generated SERVICE_*
+      # variables, so the file parses without Coolify. --quiet: check only, print nothing.
+      - run: docker compose -f deploy/docker-compose.yml --env-file deploy/.env.example config --quiet

@@ -1,0 +1,105 @@
+# Deploy to the VPS through Coolify, after CI passes on main. Runbook: docs/deployment.md
+# (section 15, "CI/CD").
+#
+# Why a separate workflow started by `workflow_run`, not a job inside ci.yml: CI stays read-only
+# and never sees the deploy secrets, pull request runs can't reach the deploy at all, and a deploy
+# can be rerun by hand (workflow_dispatch) without rerunning every test.
+#
+# Coolify deploys the head of `main`, not a given commit, and builds from the repo itself. One
+# Coolify resource holds the whole system (CRM and Airflow), so there is one deploy to trigger.
+# A deploy does not apply twenty-app/ changes: an operator reruns apply by hand.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never two deploys at once, and never cancel one that is running. A deploy queued behind a running
+# one replaces any older queued deploy, which is fine: Coolify deploys the branch head anyway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Coolify
+    # From CI: only a successful run of a push to main (not a pull request from a branch named main).
+    # By hand: only from main, since Coolify deploys main whatever branch is picked.
+    if: >-
+      (github.event_name == 'workflow_run'
+        && github.event.workflow_run.conclusion == 'success'
+        && github.event.workflow_run.event == 'push'
+        && github.event.workflow_run.head_branch == 'main')
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ vars.CRM_URL }}
+    steps:
+      - name: Trigger the Coolify deploy
+        env:
+          COOLIFY_DEPLOY_URL: ${{ secrets.COOLIFY_DEPLOY_URL }}
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$COOLIFY_DEPLOY_URL" ] || [ -z "$COOLIFY_API_TOKEN" ]; then
+            echo "::error::Set the COOLIFY_DEPLOY_URL and COOLIFY_API_TOKEN secrets on the production environment (docs/deployment.md, section 15)."
+            exit 1
+          fi
+          # The token goes in a header file, not on the command line, so it never shows in a
+          # process list or an error message.
+          umask 077
+          headers=$(mktemp)
+          trap 'rm -f "$headers"' EXIT
+          printf 'Authorization: Bearer %s\n' "$COOLIFY_API_TOKEN" > "$headers"
+          status=$(curl -sS --max-time 60 -o response.json -w '%{http_code}' \
+            -X POST -H @"$headers" "$COOLIFY_DEPLOY_URL") || {
+            echo "::error::Could not reach Coolify. Is its dashboard reachable from the internet?"
+            exit 1
+          }
+          if [ "${status:0:1}" != "2" ]; then
+            echo "::error::Coolify answered HTTP $status (401/400: token wrong, expired or without the deploy permission; 404: wrong resource uuid)."
+            jq -r '.message // empty' response.json 2>/dev/null || true
+            exit 1
+          fi
+          echo "Coolify queued the deploy:"
+          jq -r '.deployments[]? | "  \(.message) (deployment \(.deployment_uuid))"' response.json || cat response.json
+
+      - name: Wait for Twenty and the facade to be healthy
+        env:
+          CRM_URL: ${{ vars.CRM_URL }}
+          FACADE_URL: ${{ vars.FACADE_URL }}
+        run: |
+          set -uo pipefail
+          if [ -z "$CRM_URL" ] || [ -z "$FACADE_URL" ]; then
+            echo "::error::Set the CRM_URL and FACADE_URL variables on the production environment (docs/deployment.md, section 15)."
+            exit 1
+          fi
+          # Coolify first builds the facade and Airflow images while the old containers keep
+          # serving, so give it time before the checks mean anything. Then allow about 15 minutes:
+          # Twenty runs its database migrations when it starts.
+          sleep 90
+          deadline=$(( $(date +%s) + 15 * 60 ))
+          crm="${CRM_URL%/}/healthz"
+          facade="${FACADE_URL%/}/health"
+          while :; do
+            crm_status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$crm")
+            facade_status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$facade")
+            echo "$(date -u +%H:%M:%S)  $crm -> $crm_status   $facade -> $facade_status"
+            if [ "$crm_status" = 200 ] && [ "$facade_status" = 200 ]; then
+              echo "Both are healthy."
+              exit 0
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::Not healthy after 15 minutes: Twenty $crm_status, facade $facade_status. Check the deployment log in Coolify. A facade 503 with Twenty 200 usually means its Twenty key is missing or stale (docs/deployment.md, section 14)."
+              exit 1
+            fi
+            sleep 15
+          done

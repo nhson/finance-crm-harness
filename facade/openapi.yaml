@@ -1,0 +1,590 @@
+openapi: 3.1.0
+info:
+  title: Finance CRM API
+  version: 0.1.0
+  description: |
+    The API that outside systems (web forms, the ETL, other tools) use to feed the Finance CRM.
+    It sits in front of the CRM (Twenty) and is the only supported way in (ADR 0002).
+
+    **Status: the MVP baseline (v0.1.0).** Every endpoint below is built and covered by end-to-end
+    tests. A Postman collection of them is in `facade/postman/`.
+
+    ## Conventions
+    - **Auth:** every `/v1` call carries `Authorization: Bearer <key>`. Each calling system has its
+      own key; ask the CRM team for one. A missing or unknown key gets `401 UNAUTHORIZED`. A key
+      may call only its own system's endpoints (each says which below); any other gets
+      `403 FORBIDDEN` and changes nothing.
+    - **Correlation:** send `X-Request-Id` (letters, digits, `.`, `_`, `-`; at most 128 characters)
+      to trace a call; the same value comes back in the response header. Otherwise one is generated.
+    - **Errors:** every error has the same body, `{ "error": { "code", "message", "field"? } }`.
+      Any endpoint can also answer `500 INTERNAL_ERROR` for a fault on our side; retry later and
+      quote the `X-Request-Id`.
+    - **Phones:** any common Vietnamese format is accepted (`0912 345 678`, `+84912345678`,
+      `84912345678`); the CRM stores `+84` form.
+    - **Money:** whole Vietnamese dong (VND), as integers.
+    - **Dates:** `YYYY-MM-DD`. Date-times: ISO 8601 with an offset.
+    - **Retries:** `POST /v1/leads` and `POST /v1/cases` take an `Idempotency-Key`; the `PUT`
+      upserts are naturally safe to repeat. Repeating any of them changes nothing.
+servers:
+  - url: http://localhost:3100
+    description: Local stack (`make setup`)
+  - url: https://api.{host}
+    description: A deployed instance (docs/deployment.md); the host is the facade's Coolify domain
+    variables:
+      host:
+        default: example.com
+security:
+  - bearer: []
+tags:
+  - name: Leads
+  - name: People
+  - name: Financial Accounts
+  - name: Cases
+  - name: Operations
+
+paths:
+  /health:
+    get:
+      tags: [Operations]
+      summary: Is the CRM reachable?
+      description: Needs no key. 200 only when the CRM answers an authenticated call from this API.
+      security: []
+      responses:
+        '200':
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+        '503': { $ref: '#/components/responses/UpstreamUnavailable' }
+
+  /v1/leads:
+    post:
+      tags: [Leads]
+      summary: Create a Lead from a web form or another source
+      x-callers: [webform, crm]
+      description: |
+        Finds the Person by phone, then national ID, or creates one, and creates an Opportunity in
+        stage New with no owner.
+
+        - **new:** no Person matched; one was created.
+        - **existing:** exactly one Person matched; the Lead is attached to them, and their empty
+          nationalId, email or dateOfBirth are filled in (never overwritten).
+        - **ambiguous:** several People matched, or phone and national ID point to different People.
+          A new Person is created and flagged for review; nothing is merged.
+
+        The same `Idempotency-Key` with the same body returns `200` and the original result; with a
+        different body it returns `409 IDEMPOTENCY_CONFLICT`.
+
+        **Caller `crm` only** (the CRM's own server code, for Leads its staff enter, ADR 0016):
+        - It may also send `personId`, `ownerId`, `referredById`, `referralReason` and `inImportPool`.
+          From any other caller they are unknown fields and answer `422 VALIDATION_FAILED`.
+        - If the Person already has an open Lead or deal for the product, nothing is created or
+          changed: the answer is `200` with match **matched**, that deal and its owner.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LeadRequest' }
+            example:
+              fullName: Nguyễn Văn An
+              phone: 0912 345 678
+              productType: LOAN
+              source: WEB_FORM
+              nationalId: '001099012345'
+              email: an.nguyen@example.com
+              productName: Vay tiêu dùng tín chấp
+              amount: 50000000
+              note: Muốn vay 50 triệu trong 24 tháng
+      responses:
+        '201':
+          description: Lead created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeadResponse' }
+        '200':
+          description: |
+            Replay of an earlier request with the same Idempotency-Key and body, or, for caller
+            `crm`, **matched**: the Person already has an open deal for the product. Nothing changed
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/LeadResponse'
+                  - $ref: '#/components/schemas/LeadMatchedResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/UpstreamUnavailable' }
+
+  /v1/people/{externalId}:
+    put:
+      tags: [People]
+      summary: Create or update a Person by the source system's customer ID (ETL)
+      x-callers: [etl]
+      description: |
+        The source system is the truth for these fields.
+        - A Person with this `externalId` is updated, and the given fields are overwritten.
+        - Otherwise the Person is matched by phone, then national ID. An **existing** match is
+          adopted (its `externalId` is set and the given fields overwritten), which joins a Person
+          first created from a Lead to the customer record. **new** and **ambiguous** create a Person,
+          flagged for review if ambiguous. A matched Person who already holds a different
+          `externalId` is another customer, so that match is ambiguous.
+        - A `nationalId` that already belongs to another Person is left off, and the Person is
+          flagged for review.
+
+        Sending the same body twice gives the same result and changes nothing.
+      parameters:
+        - name: externalId
+          in: path
+          required: true
+          description: Customer ID in the source system (CIF)
+          schema: { type: string, minLength: 1, maxLength: 64 }
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PersonUpsertRequest' }
+            example:
+              fullName: Trần Thị Bình
+              phone: '0987654321'
+              nationalId: '079188004321'
+              email: binh.tran@example.com
+              dateOfBirth: '1988-04-12'
+              province: HO_CHI_MINH
+      responses:
+        '200':
+          description: Person updated, or adopted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonUpsertResponse' }
+        '201':
+          description: Person created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonUpsertResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/UpstreamUnavailable' }
+
+  /v1/financial-accounts/{accountNo}:
+    put:
+      tags: [Financial Accounts]
+      summary: Create or update one Financial Account (ETL)
+      x-callers: [etl]
+      description: |
+        The holder must already exist; send the Person first. `lastSyncedAt` changes only when a value
+        changed, so repeating a call reports `unchanged` and changes nothing.
+      parameters:
+        - $ref: '#/components/parameters/AccountNo'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FinancialAccountUpsert' }
+            example:
+              holderExternalId: CIF-000123
+              productType: LOAN
+              productName: Vay tiêu dùng tín chấp
+              status: ACTIVE
+              limitOrPrincipal: 50000000
+              outstandingBalance: 32500000
+              nextDueDate: '2026-12-15'
+              daysPastDue: 0
+              lastPaymentDate: '2026-11-15'
+              lastPaymentAmount: 2450000
+              openedDate: '2025-06-01'
+      responses:
+        '200':
+          description: Updated, or unchanged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinancialAccountUpsertResponse' }
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinancialAccountUpsertResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422':
+          description: |
+            `VALIDATION_FAILED`, or `PERSON_NOT_RESOLVED` when no Person has `holderExternalId`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/UpstreamUnavailable' }
+
+  /v1/financial-accounts:batch:
+    post:
+      tags: [Financial Accounts]
+      summary: Create or update up to 500 Financial Accounts in one call (ETL)
+      x-callers: [etl]
+      description: |
+        Each record is checked and saved on its own: good records load, and each bad one is listed
+        with its index and a reason (SA-02). A malformed envelope, or more than 500 records, is
+        refused whole with `422` and nothing is written. Resending a batch reports everything
+        `unchanged` (SA-03).
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [batchId, records]
+              additionalProperties: false
+              properties:
+                batchId:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  description: The ETL's own batch identifier, echoed back
+                records:
+                  type: array
+                  maxItems: 500
+                  items:
+                    allOf:
+                      - $ref: '#/components/schemas/FinancialAccountUpsert'
+                      - type: object
+                        required: [accountNo]
+                        properties:
+                          accountNo: { $ref: '#/components/schemas/AccountNo' }
+      responses:
+        '200':
+          description: Batch processed; see the counts and rejects
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+              example:
+                batchId: etl-2026-12-03
+                received: 500
+                created: 480
+                updated: 10
+                unchanged: 5
+                rejected: 5
+                rejects:
+                  - index: 12
+                    accountNo: LN-000987
+                    code: PERSON_NOT_RESOLVED
+                    message: No Person has this holderExternalId; send the Person first
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/UpstreamUnavailable' }
+
+  /v1/cases:
+    post:
+      tags: [Cases]
+      summary: Create a Case for a known Person
+      x-callers: [service]
+      description: |
+        The Person is given by exactly one of `id`, `externalId` or `phone`, and must resolve to exactly
+        one existing Person: otherwise `422 PERSON_NOT_RESOLVED`. Cases never create People. If
+        `accountNo` is given, that account must belong to the Person. The Case is created Open, with
+        no owner, and `openedAt` set to now. Idempotency works as for leads.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CaseRequest' }
+            example:
+              person: { externalId: CIF-000123 }
+              type: CARD_REQUEST
+              subject: Khách báo mất thẻ
+              description: Khách gọi hotline lúc 21:10, đề nghị khoá thẻ
+              accountNo: CC-004512
+      responses:
+        '201':
+          description: Case created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [caseId]
+                properties:
+                  caseId: { type: string, format: uuid }
+        '200':
+          description: Replay with the same Idempotency-Key and body; nothing changed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [caseId]
+                properties:
+                  caseId: { type: string, format: uuid }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '422':
+          description: '`VALIDATION_FAILED` (also when `accountNo` is not a Financial Account of this Person), or `PERSON_NOT_RESOLVED`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/UpstreamUnavailable' }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: One key per calling system
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Unique per logical request; reuse it only when retrying that same request
+      schema: { type: string, minLength: 8, maxLength: 100 }
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,128}$' }
+    AccountNo:
+      name: accountNo
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/AccountNo' }
+
+  responses:
+    Unauthorized:
+      description: Missing or unknown API key
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: UNAUTHORIZED, message: A valid API key is required in the Authorization header } }
+    Forbidden:
+      description: This key's system may not call this endpoint; nothing was written
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: FORBIDDEN, message: This API key may not call this endpoint } }
+    ValidationFailed:
+      description: The request is not valid; `field` names the first bad field
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: VALIDATION_FAILED, message: phone is not a valid Vietnamese number, field: phone } }
+    IdempotencyConflict:
+      description: This Idempotency-Key was already used with a different body
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    UpstreamUnavailable:
+      description: The CRM cannot be reached; retry later
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { code: UPSTREAM_UNAVAILABLE, message: Twenty cannot be reached } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - UNAUTHORIZED
+                - FORBIDDEN
+                - VALIDATION_FAILED
+                - NOT_FOUND
+                - IDEMPOTENCY_CONFLICT
+                - PERSON_NOT_RESOLVED
+                - UPSTREAM_UNAVAILABLE
+                - INTERNAL_ERROR
+            message: { type: string, description: For people; never parse it }
+            field: { type: string, description: The request field at fault, when there is one }
+
+    Phone:
+      type: string
+      description: A Vietnamese mobile or landline number in any common format
+      examples: ['0912 345 678', '+84912345678']
+    NationalId:
+      type: string
+      pattern: '^[0-9]{12}$'
+      description: CCCD, 12 digits
+    Vnd:
+      type: integer
+      minimum: 0
+      description: Whole Vietnamese dong
+    AccountNo:
+      type: string
+      minLength: 1
+      maxLength: 64
+    ProductType:
+      type: string
+      enum: [LOAN, CARD]
+
+    LeadRequest:
+      type: object
+      required: [fullName, phone, productType, source]
+      additionalProperties: false
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        phone: { $ref: '#/components/schemas/Phone' }
+        productType: { $ref: '#/components/schemas/ProductType' }
+        source:
+          type: string
+          enum: [WEB_FORM, HOTLINE, REFERRAL, PARTNER, WALK_IN]
+          description: Placeholder list until the sales manager confirms it
+        nationalId: { $ref: '#/components/schemas/NationalId' }
+        email: { type: string, format: email }
+        productName: { type: string, maxLength: 200 }
+        amount: { $ref: '#/components/schemas/Vnd' }
+        note: { type: string, maxLength: 2000 }
+        personId:
+          type: string
+          format: uuid
+          description: Caller `crm` only. The Person staff had open, used instead of matching; they are not changed
+        ownerId:
+          type: string
+          format: uuid
+          description: Caller `crm` only. The workspace member who gets the Lead, which is then not routed
+        referredById:
+          type: string
+          format: uuid
+          description: Caller `crm` only. The workspace member who referred the customer
+        referralReason: { type: string, minLength: 1, maxLength: 500, description: Caller `crm` only }
+        inImportPool:
+          type: boolean
+          const: true
+          description: Caller `crm` only. An imported Lead, which waits in the Import pool and is not routed on arrival
+    LeadResponse:
+      type: object
+      required: [personId, opportunityId, match]
+      properties:
+        personId: { type: string, format: uuid }
+        opportunityId: { type: string, format: uuid }
+        match: { type: string, enum: [new, existing, ambiguous] }
+    LeadMatchedResponse:
+      type: object
+      description: Caller `crm` only. The Person's open deal for this product; nothing was created
+      required: [personId, opportunityId, match, ownerId]
+      properties:
+        personId: { type: string, format: uuid }
+        opportunityId: { type: string, format: uuid }
+        match: { type: string, const: matched }
+        ownerId: { type: [string, 'null'], format: uuid }
+
+    PersonUpsertRequest:
+      type: object
+      required: [fullName, phone]
+      additionalProperties: false
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        phone: { $ref: '#/components/schemas/Phone' }
+        nationalId: { $ref: '#/components/schemas/NationalId' }
+        email: { type: string, format: email }
+        dateOfBirth: { type: string, format: date }
+        province:
+          type: string
+          description: One of the 34 provinces and cities after the 2025 merger, as a code
+          enum: [HA_NOI, HUE, HAI_PHONG, DA_NANG, HO_CHI_MINH, CAN_THO, LAI_CHAU, DIEN_BIEN, SON_LA, LANG_SON, QUANG_NINH, THANH_HOA, NGHE_AN, HA_TINH, CAO_BANG, TUYEN_QUANG, LAO_CAI, THAI_NGUYEN, PHU_THO, BAC_NINH, HUNG_YEN, NINH_BINH, QUANG_TRI, QUANG_NGAI, GIA_LAI, KHANH_HOA, LAM_DONG, DAK_LAK, DONG_NAI, TAY_NINH, VINH_LONG, DONG_THAP, CA_MAU, AN_GIANG]
+    PersonUpsertResponse:
+      type: object
+      required: [personId, match, result]
+      properties:
+        personId: { type: string, format: uuid }
+        match: { type: string, enum: [externalId, new, existing, ambiguous] }
+        result:
+          type: string
+          enum: [created, updated, unchanged]
+          description: Whether this call wrote anything; a repeat of the same body is `unchanged`
+
+    FinancialAccountUpsert:
+      type: object
+      required: [holderExternalId]
+      additionalProperties: false
+      properties:
+        accountNo:
+          $ref: '#/components/schemas/AccountNo'
+          description: Only in batch records; the single PUT takes it from the path
+        holderExternalId: { type: string, minLength: 1, maxLength: 64 }
+        productType: { $ref: '#/components/schemas/ProductType' }
+        productName: { type: string, minLength: 1, maxLength: 200 }
+        status: { type: string, enum: [ACTIVE, CLOSED, WRITTEN_OFF] }
+        limitOrPrincipal: { $ref: '#/components/schemas/Vnd' }
+        outstandingBalance: { $ref: '#/components/schemas/Vnd' }
+        nextDueDate: { type: string, format: date }
+        daysPastDue: { type: integer, minimum: 0 }
+        lastPaymentDate: { type: string, format: date }
+        lastPaymentAmount: { $ref: '#/components/schemas/Vnd' }
+        openedDate: { type: string, format: date }
+    FinancialAccountUpsertResponse:
+      type: object
+      required: [financialAccountId, result]
+      properties:
+        financialAccountId: { type: string, format: uuid }
+        result: { type: string, enum: [created, updated, unchanged] }
+    BatchResult:
+      type: object
+      required: [batchId, received, created, updated, unchanged, rejected, rejects]
+      properties:
+        batchId: { type: string }
+        received: { type: integer }
+        created: { type: integer }
+        updated: { type: integer }
+        unchanged: { type: integer }
+        rejected: { type: integer }
+        rejects:
+          type: array
+          items:
+            type: object
+            required: [index, code, message]
+            properties:
+              index: { type: integer, description: Position in `records`, from 0 }
+              accountNo: { type: string }
+              code: { type: string }
+              message: { type: string }
+
+    CaseRequest:
+      type: object
+      required: [person, type, subject]
+      additionalProperties: false
+      properties:
+        person:
+          description: Exactly one way to identify the Person
+          oneOf:
+            - type: object
+              required: [id]
+              additionalProperties: false
+              properties: { id: { type: string, format: uuid } }
+            - type: object
+              required: [externalId]
+              additionalProperties: false
+              properties: { externalId: { type: string, minLength: 1, maxLength: 64 } }
+            - type: object
+              required: [phone]
+              additionalProperties: false
+              properties: { phone: { $ref: '#/components/schemas/Phone' } }
+        type:
+          type: string
+          enum: [ENQUIRY, REQUEST, CARD_REQUEST, COMPLAINT, DISPUTE, HARDSHIP]
+        cardRequestReason:
+          type: string
+          enum: [LOST, STOLEN, OTHER]
+          description: Only with type CARD_REQUEST. LOST or STOLEN raises an urgent Work order to block the card. The CRM does not block it.
+        subject: { type: string, minLength: 1, maxLength: 200, pattern: '\S', description: Not only spaces }
+        description: { type: string, maxLength: 5000 }
+        accountNo: { $ref: '#/components/schemas/AccountNo' }

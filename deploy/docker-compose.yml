@@ -1,0 +1,168 @@
+# Finance CRM MVP on a VPS with Coolify v4 (Docker Compose build pack). One Coolify resource holds
+# the CRM stack (as compose/docker-compose.yml). The Daily Extract pipeline does not run on the VPS:
+# it runs on an operator's machine and loads through the facade's public address (ADR 0008), so the
+# stack fits a small (2 GB) VPS. Runbook: docs/deployment.md.
+#
+# In Coolify: Base Directory `/deploy`, Docker Compose Location `/docker-compose.yml`.
+# Domains (Coolify UI, per service): `server` -> https://crm.<server-ip>.sslip.io:3000
+#                                    `facade` -> https://api.<server-ip>.sslip.io:8080
+# Nothing else gets a domain, and no service publishes a port.
+#
+# Sized for a small VPS: the TWENTY_*_HEAP_MB and PG_* variables (deploy/.env.example) cap memory;
+# raise them on a bigger machine.
+#
+# The server and worker share Twenty's settings; they are written out twice, not through a YAML
+# anchor, to keep Coolify's compose parser on plain ground. Change both together.
+#
+# Variables named SERVICE_<TYPE>_<NAME> are Coolify "magic" variables: Coolify generates each one
+# once, stores it, and gives the same value to every service that names it. Everything else is in
+# deploy/.env.example, with who sets it.
+
+services:
+  server:
+    # Pinned. Keep the default in step with TAG in compose/.env.example and twenty-app/package.json.
+    image: twentycrm/twenty:${TAG:-v2.65.0}
+    stop_grace_period: 120s
+    volumes:
+      - server-local-data:/app/packages/twenty-server/.local-storage
+    environment:
+      # Coolify-generated database password (64 letters and digits: safe unencoded in a URL).
+      PG_DATABASE_URL: postgres://postgres:${SERVICE_PASSWORD_64_TWENTYDB}@db:5432/default
+      # The public https address of Twenty: must equal the domain given to `server`, without the :3000.
+      SERVER_URL: ${SERVER_URL:?the public https URL of Twenty, e.g. https://crm.203.0.113.10.sslip.io}
+      REDIS_URL: redis://redis:6379
+      STORAGE_TYPE: local
+      ENCRYPTION_KEY: ${SERVICE_REALBASE64_32_TWENTYENCRYPTION}
+      APP_SECRET: ${SERVICE_REALBASE64_32_TWENTYAPPSECRET}
+      # As compose/docker-compose.yml: the defaults (100 a minute) throttle ETL batches.
+      API_RATE_LIMITING_SHORT_LIMIT: 1000
+      API_RATE_LIMITING_SHORT_TTL_IN_MS: 1000
+      API_RATE_LIMITING_LONG_LIMIT: 30000
+      API_RATE_LIMITING_LONG_TTL_IN_MS: 60000
+      API_RATE_LIMITING_LIMIT: 30000
+      API_RATE_LIMITING_TTL_IN_MS: 60000
+      # Our own App's calls, 500 a minute by default: routing one Lead takes about 9, so a burst of
+      # more than about 55 a minute would leave Leads without an owner.
+      APPLICATION_API_RATE_LIMITING_LIMIT: 30000
+      APPLICATION_API_RATE_LIMITING_TTL_IN_MS: 60000
+      NODE_PORT: 3000
+      # App code (logic functions) runs in a child process under Node's permission model, with no
+      # server secrets in its environment (spike S9, ADR 0010). Lead routing, outcomes and Move
+      # stage need it; SERVER_INTERNAL_URL is where that code calls Twenty from, inside the stack.
+      LOGIC_FUNCTION_TYPE: LOCAL
+      SERVER_INTERNAL_URL: http://server:3000
+      # Caps Node's heap so the server leaves room for the rest on a small VPS (deploy/.env.example).
+      NODE_OPTIONS: --max-old-space-size=${TWENTY_SERVER_HEAP_MB:-1024}
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: curl --fail http://localhost:3000/healthz
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 60s
+    restart: unless-stopped
+
+  worker:
+    image: twentycrm/twenty:${TAG:-v2.65.0}
+    command: ["yarn", "worker:prod"]
+    volumes:
+      - server-local-data:/app/packages/twenty-server/.local-storage
+    environment:
+      # Coolify-generated database password (64 letters and digits: safe unencoded in a URL).
+      PG_DATABASE_URL: postgres://postgres:${SERVICE_PASSWORD_64_TWENTYDB}@db:5432/default
+      # The public https address of Twenty: must equal the domain given to `server`, without the :3000.
+      SERVER_URL: ${SERVER_URL:?the public https URL of Twenty, e.g. https://crm.203.0.113.10.sslip.io}
+      REDIS_URL: redis://redis:6379
+      STORAGE_TYPE: local
+      ENCRYPTION_KEY: ${SERVICE_REALBASE64_32_TWENTYENCRYPTION}
+      APP_SECRET: ${SERVICE_REALBASE64_32_TWENTYAPPSECRET}
+      # As compose/docker-compose.yml: the defaults (100 a minute) throttle ETL batches.
+      API_RATE_LIMITING_SHORT_LIMIT: 1000
+      API_RATE_LIMITING_SHORT_TTL_IN_MS: 1000
+      API_RATE_LIMITING_LONG_LIMIT: 30000
+      API_RATE_LIMITING_LONG_TTL_IN_MS: 60000
+      API_RATE_LIMITING_LIMIT: 30000
+      API_RATE_LIMITING_TTL_IN_MS: 60000
+      # Our own App's calls, 500 a minute by default: routing one Lead takes about 9, so a burst of
+      # more than about 55 a minute would leave Leads without an owner.
+      APPLICATION_API_RATE_LIMITING_LIMIT: 30000
+      APPLICATION_API_RATE_LIMITING_TTL_IN_MS: 60000
+      DISABLE_DB_MIGRATIONS: "true"
+      DISABLE_CRON_JOBS_REGISTRATION: "true"
+      # App code (logic functions) runs in a child process under Node's permission model, with no
+      # server secrets in its environment (spike S9, ADR 0010). Lead routing, outcomes and Move
+      # stage need it; SERVER_INTERNAL_URL is where that code calls Twenty from, inside the stack.
+      LOGIC_FUNCTION_TYPE: LOCAL
+      SERVER_INTERNAL_URL: http://server:3000
+      NODE_OPTIONS: --max-old-space-size=${TWENTY_WORKER_HEAP_MB:-768}
+    depends_on:
+      db: { condition: service_healthy }
+      server: { condition: service_healthy }
+    restart: unless-stopped
+
+  facade:
+    build:
+      context: ../facade
+    environment:
+      PORT: 8080
+      TWENTY_URL: http://server:3000
+      # One key per caller, generated by Coolify. Read them in the UI (Environment Variables) to
+      # give each outside system its own. Declared one by one below so Coolify generates each.
+      FACADE_API_KEYS: webform:${SERVICE_HEX_32_FACADEWEBFORM},etl:${SERVICE_HEX_32_FACADEETL},service:${SERVICE_HEX_32_FACADESERVICE},crm:${SERVICE_HEX_32_FACADECRM}
+      FACADE_KEY_WEBFORM: ${SERVICE_HEX_32_FACADEWEBFORM}
+      FACADE_KEY_ETL: ${SERVICE_HEX_32_FACADEETL}
+      FACADE_KEY_SERVICE: ${SERVICE_HEX_32_FACADESERVICE}
+      # The CRM's own App code. `apply` gives it to the App (docs/deployment.md section 8).
+      FACADE_KEY_CRM: ${SERVICE_HEX_32_FACADECRM}
+      # Empty until the first-run `apply` (docs/deployment.md step 8): paste the key, redeploy.
+      TWENTY_API_KEY: ${TWENTY_INTEGRATION_API_KEY:-}
+    depends_on:
+      server: { condition: service_healthy }
+    # No healthcheck on purpose: /health is 503 until the Integration key is set, and Coolify's
+    # proxy stops routing to a container Docker marks unhealthy.
+    restart: unless-stopped
+
+  db:
+    image: postgres:16
+    # Smaller buffers than PostgreSQL's defaults, for a small VPS (deploy/.env.example).
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-64MB}
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:-50}
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: default
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_TWENTYDB}
+    healthcheck:
+      test: pg_isready -U postgres -h localhost -d postgres
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    command: ["--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  server-local-data:
+  redis-data:

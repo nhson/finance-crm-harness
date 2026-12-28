@@ -1,0 +1,23 @@
+// marks: [label, left, top, width, height] in % of the screenshot. role: 0 service, 1 sales, 2 manager.
+const SCENES=[
+{map:1,t:'Một ngày làm việc trên FinCRM',say:'Một khách hàng hỏi lãi suất vay. Hãy xem ba người nối nhau xử lý yêu cầu này trong một ngày.'},
+{role:0,img:'s1',t:'Phiếu của tôi',say:'Long làm ở bộ phận chăm sóc khách hàng. Đăng nhập xong, Long thấy ngay các phiếu được giao cho mình.',marks:[['Bấm tiêu đề để mở phiếu',21.4,20.25,5.74,2],['Xem hạn xử lý',67.13,16.13,4.28,2]]},
+{role:0,img:'s2',t:'Đọc phiếu',say:'Phiếu cho biết anh Nam hỏi lãi suất khoản vay, và hạn phải trả lời.',marks:[['Hạn xử lý',18.9,21.56,16.5,1.88],['Khách hàng',27.72,59.62,6.58,2]]},
+{role:0,img:'s3',t:'Nhận xử lý',say:'Long bấm Đổi trạng thái, rồi chọn Đang xử lý.',marks:[['Chọn Đang xử lý',71.84,14.25,26.99,4],['Bấm để lưu',71.84,19.75,7.84,3.88]]},
+{role:0,img:'s4',t:'Xem hồ sơ khách',say:'Hồ sơ cho thấy anh Nam đang vay mua nhà. Anh muốn vay thêm, nên Long giới thiệu cho bán hàng.',marks:[['Khoản vay hiện có',43,26,55,2.8],['Giới thiệu cho bán hàng',76.28,1.44,13.42,3]]},
+{role:0,img:'s5',t:'Giới thiệu cho bán hàng',say:'Long ghi rõ khách cần gì và nên gọi lúc nào, để đồng nghiệp không phải hỏi lại.',marks:[['Ghi nhu cầu của khách',71.84,18.75,26.99,9.75],['Bấm để gửi',71.84,30,12.83,3.88]]},
+{role:0,img:'s7',t:'Đóng phiếu',say:'Trả lời khách xong, Long đóng phiếu, kèm kết quả và nguyên nhân.',marks:[['Kết quả xử lý',71.84,22.38,26.99,4],['Nguyên nhân',71.84,30.5,26.99,4]]},
+{role:2,img:'m1',t:'Khách chưa có người gọi',say:'Quân là quản lý. Các nhân viên khoản vay đã đủ khách, nên anh Nam đang chờ được phân công.',marks:[['Khách tiềm năng chưa phân công',4.52,42.75,10.4,2],['Khách mới nhất ở trên cùng',21.4,20.25,5.74,2]]},
+{role:2,img:'m2',t:'Giao khách',say:'Quân chọn An làm người phụ trách, rồi báo cho An biết.',marks:[['Chọn nhân viên phụ trách',27.87,42.92,7.05,2]]},
+{role:1,img:'a1',t:'Danh sách gọi của tôi',say:'An làm bán hàng, và bắt đầu ngày mới từ danh sách gọi. Khách mà quản lý vừa phân công nằm ở cuối danh sách.',marks:[['Danh sách gọi của tôi',4.52,20.25,10.63,2],['Hạn gọi lần đầu',74.78,16.13,4.93,2]]},
+{role:1,img:'a2',t:'Đọc lời giới thiệu',say:'Trước khi gọi, An đọc điều Long đã ghi: vay thêm hai trăm triệu để sửa nhà.',marks:[['Nguồn: Được giới thiệu',26.69,29.5,6.8,2],['Lý do giới thiệu',26.1,53.5,34.24,2]]},
+{role:1,img:'a3',t:'Ghi lại cuộc gọi',say:'Gọi xong, An ghi lại kết quả. Khách không nghe máy cũng cần ghi.',marks:[['Chọn kết quả',72,18.2,26.8,3.6],['Bấm Tạo để lưu',91.69,96,7.43,3]]},
+{role:1,img:'a4',t:'Giai đoạn tự đổi',say:'Hệ thống tự chuyển khách sang giai đoạn Đã liên hệ.',marks:[['Giai đoạn mới',18.9,17.56,13,1.88],['Các lần liên hệ',17.43,39,46,12]]},
+{role:1,img:'a5',t:'Đủ điều kiện',say:'Khách đủ điều kiện, An chuyển giai đoạn và nhập số tiền muốn vay.',marks:[['Chọn giai đoạn',71.84,14.25,26.99,4],['Nhập số tiền',71.84,22.38,26.99,3.75]]},
+{role:1,img:'a5n',t:'Nộp hồ sơ',say:'Khi khách đồng ý làm hồ sơ, An chuyển tiếp sang Nộp hồ sơ.',marks:[['Chọn Nộp hồ sơ',71.84,14.25,26.99,4]]},
+{role:1,img:'a6',t:'Giấy tờ đã nhận',say:'Danh sách giấy tờ được tạo sẵn. Nhận được giấy nào, An đánh dấu giấy đó.',marks:[['Còn thiếu hai giấy',25.4,66.8,7.2,20.2]]},
+{role:2,img:'m3',t:'Cơ hội của nhóm',say:'Quân theo dõi khách của cả nhóm trên một bảng. Anh Nam đã tới bước nộp hồ sơ.',marks:[['Cơ hội của nhóm',.59,34.5,15,3.5],['Anh Nam, 200 triệu',61.8,20.2,13.4,18.2]]},
+{role:2,img:'m4',t:'Chờ giấy tờ',say:'Danh sách này cho biết hồ sơ nào còn thiếu giấy tờ, và cần nhắc ai.',marks:[['Mở Chờ giấy tờ',.59,57,15,3.5],['Hồ sơ của anh Nam',18,52.2,60,4]]},
+{role:2,img:'m5',t:'Báo cáo bán hàng',say:'Báo cáo bán hàng cho thấy bao nhiêu khách đi tới từng giai đoạn, và khách được gọi nhanh hay chậm.',marks:[['Phễu bán hàng',17.43,22.5,64,28],['Thời gian đến lần gọi đầu',17.43,54.13,64,33]]},
+{role:2,img:'m6',t:'Báo cáo chăm sóc khách hàng',say:'Báo cáo chăm sóc khách hàng cho biết tỷ lệ phiếu đóng đúng hạn, theo loại phiếu và theo nhân viên.',marks:[['Theo loại phiếu',17.43,20.5,64,32],['Theo nhân viên',17.43,55.75,64,21]]},
+{map:1,t:'Ba vai trò, một khách hàng',say:'Từ một câu hỏi, yêu cầu của anh Nam đã thành một hồ sơ vay, và ai cũng biết bước tiếp theo.'}];

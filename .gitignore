@@ -1,0 +1,15 @@
+.DS_Store
+node_modules/
+.env
+dist/
+compose/workspace.env
+pipeline/.secrets/
+pipeline/data/
+__pycache__/
+.pytest_cache/
+# Server-specific copy of docs/deployment.md (real IP and addresses)
+docs/deployment.local.md
+# Postman environment with the VPS address
+facade/postman/*.local.postman_environment.json
+# Passwords of the seed staff (make seed)
+compose/staff-passwords.json

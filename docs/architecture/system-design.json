@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Finance CRM MVP: system design",
+    "output": "docs/architecture/system-design.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/nhson/finance-crm-harness.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "main"
+    }
+  },
+  "components": [
+    { "id": "webforms", "type": "external", "label": "Web forms", "sublabel": "webform key", "pos": [40, 60], "size": [140, 60],
+      "sources": [{ "path": "facade/openapi.yaml", "line": 57, "end_line": 106, "label": "POST /v1/leads" }] },
+    { "id": "servicedesk", "type": "external", "label": "Service desk", "sublabel": "service key", "pos": [40, 180], "size": [140, 60],
+      "sources": [{ "path": "facade/openapi.yaml", "line": 261, "label": "POST /v1/cases" }] },
+    { "id": "facade", "type": "backend", "label": "API facade", "sublabel": "Fastify :3100", "tag": "keys · matching · idempotency", "pos": [300, 110], "size": [170, 80],
+      "sources": [
+        { "path": "facade/src/app.ts", "line": 64, "end_line": 74, "label": "per-caller key check" },
+        { "path": "compose/docker-compose.yml", "line": 56, "end_line": 69, "label": "facade service" }
+      ] },
+    { "id": "server", "type": "backend", "label": "Twenty server", "sublabel": "UI + API :3000", "pos": [580, 110], "size": [150, 80],
+      "sources": [{ "path": "compose/docker-compose.yml", "line": 22, "end_line": 40 }] },
+    { "id": "db", "type": "database", "label": "PostgreSQL", "sublabel": "CRM data", "pos": [840, 40], "size": [130, 60],
+      "sources": [{ "path": "compose/docker-compose.yml", "line": 71, "end_line": 84 }] },
+    { "id": "redis", "type": "database", "label": "Redis", "sublabel": "cache + job queue", "pos": [840, 170], "size": [130, 60],
+      "sources": [{ "path": "compose/docker-compose.yml", "line": 86, "end_line": 94 }] },
+    { "id": "worker", "type": "backend", "label": "Twenty worker", "sublabel": "background jobs", "pos": [1040, 170], "size": [130, 60],
+      "sources": [{ "path": "compose/docker-compose.yml", "line": 42, "end_line": 54 }] },
+    { "id": "staff", "type": "frontend", "label": "Staff in browser", "sublabel": "Sales · Service · Manager · Admin", "icon": "person", "pos": [580, 300], "size": [190, 64],
+      "sources": [
+        { "path": "twenty-app/src/roles/sales.role.ts", "line": 6, "end_line": 12 },
+        { "path": "docs/specs/mvp-spec.md", "line": 38, "end_line": 56, "label": "roles table" }
+      ] },
+    { "id": "source", "type": "external", "label": "Source system", "sublabel": "Daily Extract files", "pos": [40, 330], "size": [140, 60],
+      "sources": [{ "path": "docs/specs/etl-design.md", "line": 28, "end_line": 60, "label": "extract contract" }] },
+    { "id": "landing", "type": "database", "label": "Landing folder", "sublabel": "data/landing/YYYYMMDD", "pos": [40, 460], "size": [140, 60],
+      "sources": [{ "path": "pipeline/docker-compose.yml", "line": 39 }] },
+    { "id": "airflow", "type": "backend", "label": "Airflow DAG", "sublabel": "daily_extract, 05:00", "pos": [300, 460], "size": [170, 60],
+      "sources": [{ "path": "pipeline/dags/daily_extract_dag.py", "line": 97, "end_line": 140 }] },
+    { "id": "airflowdb", "type": "database", "label": "Airflow DB", "sublabel": "run history", "pos": [580, 460], "size": [130, 60],
+      "sources": [{ "path": "pipeline/docker-compose.yml", "line": 6, "end_line": 19 }] },
+    { "id": "out", "type": "database", "label": "Report + rejects", "sublabel": "data/out/YYYYMMDD", "pos": [300, 590], "size": [170, 60],
+      "sources": [{ "path": "pipeline/docker-compose.yml", "line": 40 }] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "CRM stack (Compose project crm)", "wraps": ["facade", "server", "db", "redis", "worker"] },
+    { "kind": "region", "label": "Pipeline (Compose project crm-pipeline)", "wraps": ["landing", "airflow", "airflowdb", "out"] }
+  ],
+  "connections": [
+    { "id": "leads", "from": "webforms", "to": "facade", "label": "POST /v1/leads", "variant": "emphasis" },
+    { "id": "cases", "from": "servicedesk", "to": "facade", "label": "POST /v1/cases" },
+    { "id": "to-twenty", "from": "facade", "to": "server", "label": "Integration key", "variant": "security" },
+    { "id": "sql", "from": "server", "to": "db", "label": "SQL" },
+    { "id": "cache", "from": "server", "to": "redis", "label": "cache + jobs" },
+    { "id": "jobs", "from": "worker", "to": "redis", "label": "jobs" },
+    { "id": "worker-sql", "from": "worker", "to": "db", "label": "SQL", "fromSide": "top", "toSide": "right" },
+    { "id": "ui", "from": "staff", "to": "server", "label": "roles + saved views" },
+    { "id": "drop", "from": "source", "to": "landing", "label": "CSV + manifest", "variant": "dashed" },
+    { "id": "read", "from": "landing", "to": "airflow", "label": "reads" },
+    { "id": "etl", "from": "airflow", "to": "facade", "label": "etl key: people, accounts", "variant": "dashed" },
+    { "id": "history", "from": "airflow", "to": "airflowdb", "label": "run history" },
+    { "id": "report", "from": "airflow", "to": "out", "label": "writes" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Callers use the facade, never Twenty", "items": ["Each caller has its own key: webform, service, etl", "Matching, validation and idempotency live in one place (ADR 0002, 0004)", "An ambiguous Person match creates a new Person flagged for review (ADR 0005)"] },
+    { "dot": "emerald", "title": "Twenty App", "items": ["make apply loads the data model, roles and saved views from twenty-app/", "A Lead is an Opportunity in stage New or Contacted (ADR 0003)"] },
+    { "dot": "amber", "title": "Daily Extract", "items": ["Airflow runs as its own Compose project (ADR 0008)", "People first, then Financial Accounts in batches of up to 500", "UI on :3200; report and rejects per business date"] }
+  ]
+}

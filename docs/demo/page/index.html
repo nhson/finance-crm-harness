@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<title>Một ngày trên FinCRM</title>
+<meta name="claude:search" content="Clickable walkthrough in Vietnamese of a day's work in a finance CRM, for new staff. Three tabs, one each for service agent, sales officer and manager, step through real screens with highlighted spots and short captions. A metro-style route map links the steps into one customer story. Also known as a product tour, training guide or demo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#0c0d10,#f3f4f6);--soft:light-dark(#53565e,#b3b8c2);--line:light-dark(#d9dbe0,#343943);--red:light-dark(#e6261f,#ff5a52);--blue:light-dark(#0a5cff,#5c94ff);--amber:#ffb400}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+header,main,footer{max-width:1240px;margin:auto;padding:0 16px}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.1;font-weight:800;margin:32px 0 10px;text-wrap:balance}
+header p{max-width:66ch;margin:0 0 20px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px}
+button:focus-visible,.shot:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#map{position:relative;margin-bottom:28px}#map svg{position:absolute;inset:0;width:100%;height:100%}
+#map button{position:absolute;padding:4px;font-weight:600;font-size:15px;line-height:1.3}
+#map small{display:block;font-weight:400;font-size:13px;color:var(--soft)}
+#map button:hover{text-decoration:underline}
+#tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+#tabs button{padding:12px 16px;text-align:left;font-weight:800;font-size:18px;line-height:1.25;border-bottom:8px solid var(--c)}
+#tabs small{display:block;font-weight:400;font-size:14px}
+#tabs button[aria-selected=true]{background:var(--c);color:var(--on)}
+#stops{display:flex;position:relative;margin:22px 0 18px}
+#stops::before{content:"";position:absolute;left:22px;right:22px;top:18px;height:8px;background:var(--c)}
+#stops button{flex:1;display:flex;justify-content:center;padding:0;position:relative}
+#stops button:first-child{justify-content:flex-start}#stops button:last-child{justify-content:flex-end}
+#stops span{width:36px;height:36px;margin:4px;border-radius:50%;border:5px solid var(--c);background:var(--bg);display:grid;place-items:center;font-weight:800;font-size:14px}
+#stops [aria-current] span{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#step{display:grid;grid-template-columns:300px minmax(0,1fr);gap:28px;align-items:start}
+h2{font-size:25px;line-height:1.2;font-weight:800;margin:0 0 10px;text-wrap:balance}
+#text p{margin:0 0 14px}ol{list-style:none;margin:0 0 16px;padding:0}
+li{display:grid;grid-template-columns:26px 1fr;gap:10px;margin-bottom:10px}
+.n{width:26px;height:26px;border-radius:50%;background:var(--c);color:var(--on);font-weight:800;font-size:14px;display:grid;place-items:center}
+#jump{border-radius:22px;padding:8px 18px;background:var(--jc);color:var(--jo);font-weight:600;text-align:left;margin-bottom:14px}
+#nav{display:flex;gap:10px}#nav button{flex:1;border:2px solid var(--ink);border-radius:22px;font-weight:600;padding:0 12px}
+#nav #next{background:var(--ink);color:var(--bg)}#nav button:disabled{opacity:.35;cursor:default}
+.shot{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+#in{position:relative;aspect-ratio:1360/800}#in img{display:block;width:100%;height:100%}
+.box{position:absolute;border:3px solid var(--c);border-radius:6px;pointer-events:none}
+.box .n{position:absolute;left:calc(100% + 5px);top:calc(50% - 13px)}.box .n.l{left:auto;right:calc(100% + 5px)}
+#hint{display:none;font-size:14px;color:var(--soft);margin:8px 0 0}
+footer{margin-top:36px;padding-bottom:36px;font-size:14px;color:var(--soft)}
+@media(max-width:1000px){#step{grid-template-columns:minmax(0,1fr);gap:16px}}
+@media(max-width:700px){#in{width:900px}#hint{display:block}#tabs button{padding:10px 8px;font-size:15px}#tabs small{font-size:13px}#stops span{width:30px;height:30px;margin:7px 0;border-width:4px}}
+</style></head><body>
+<header><h1>Một ngày làm việc trên FinCRM</h1>
+<p>Anh Lê Thanh Nam hỏi lãi suất vay. Từ một phiếu hỗ trợ, ba người nối nhau đưa yêu cầu của anh tới bước nộp hồ sơ. Bấm vào từng ga, hoặc chọn vai trò của bạn bên dưới.</p>
+<div id="map" role="group" aria-label="Hành trình của khách"><svg aria-hidden="true"></svg></div></header>
+<main><div id="tabs" role="tablist" aria-label="Vai trò"></div>
+<div id="stops" role="group" aria-label="Các bước"></div>
+<div id="step"><div id="text" aria-live="polite"><h2 id="title"></h2><p id="body"></p><ol id="marks"></ol><button id="jump" type="button"></button>
+<div id="nav"><button id="prev" type="button">Trước</button><button id="next" type="button">Tiếp theo</button></div></div>
+<div><div class="shot" id="shot" tabindex="0" role="region" aria-label="Màn hình CRM"><div id="in"></div></div><p id="hint">Kéo ngang để xem hết màn hình.</p></div></div></main>
+<footer>Màn hình chụp từ bản CRM chạy thử. Khách hàng, số điện thoại và số tiền đều là dữ liệu tạo ra để minh hoạ. CRM viết tên nhân viên theo thứ tự tên trước, họ sau.</footer>
+<script>{
+// img: file in img/. marks: [note, left, top, width, height], in % of the screen.
+const ROLES=[
+{id:'cham-soc',name:'Chăm sóc khách hàng',who:'Đặng Hữu Long',c:'var(--red)',on:'light-dark(#fff,#0e1116)',steps:[
+ {img:'s1',t:'Bắt đầu từ Phiếu của tôi',p:'Đăng nhập là thấy ngay các phiếu đang mở được giao cho bạn.',marks:[['Bấm vào tiêu đề để mở phiếu của anh Nam.',21.4,20.25,5.74,2],['Xem hạn để chọn phiếu cần làm trước.',67.13,16.13,4.28,2]]},
+ {img:'s2',t:'Đọc phiếu trước khi trả lời',p:'Phiếu cho biết khách cần gì, đang ở trạng thái nào và liên quan tới tài khoản nào.',marks:[['Phiếu này phải xong trước 16:00 ngày 28/12.',18.9,21.56,16.5,1.88],['Bấm vào tên khách để mở hồ sơ khách hàng.',27.72,59.62,6.58,2]]},
+ {img:'s3',t:'Nhận xử lý phiếu',p:'Bấm nút Đổi trạng thái ở góc trên. Biểu mẫu mở ra bên phải.',marks:[['Chọn Đang xử lý.',71.84,14.25,26.99,4],['Bấm Đổi trạng thái để lưu.',71.84,19.75,7.84,3.88]]},
+ {img:'s4',t:'Xem khách đang dùng gì',p:'Thẻ Sản phẩm trên hồ sơ khách cho thấy anh Nam đang có một thẻ tín dụng và một khoản vay mua nhà.',marks:[['Khoản vay hiện có của khách.',43,26,55,2.8],['Khách muốn vay thêm: bấm Giới thiệu cho bán hàng.',76.28,1.44,13.42,3]]},
+ {img:'s5',t:'Giới thiệu cho bán hàng',p:'Chọn sản phẩm, rồi ghi lại điều khách cần để nhân viên bán hàng không phải hỏi lại từ đầu.',marks:[['Ghi nhu cầu và giờ gọi phù hợp.',71.84,18.75,26.99,9.75],['Bấm để gửi.',71.84,30,12.83,3.88]]},
+ {img:'s6',t:'Đã chuyển sang bán hàng',p:'CRM tạo một khách tiềm năng mới từ lời giới thiệu. Bạn không cần nhắn riêng cho ai.',marks:[['Thông báo này nghĩa là đã gửi xong.',77.2,92.4,21.9,6.2]],jump:['quan-ly-1','Xem quản lý nhận khách này']},
+ {img:'s7',t:'Đóng phiếu',p:'Trả lời khách xong, đổi trạng thái sang Đã đóng. CRM hỏi thêm hai điều.',marks:[['Kết quả xử lý, ở đây là Đã trả lời.',71.84,22.38,26.99,4],['Nguyên nhân khách liên hệ.',71.84,30.5,26.99,4]]},
+ {img:'s8',t:'Khi cần bộ phận nghiệp vụ',p:'Một phiếu khác: khách muốn đổi số điện thoại. Việc này do bộ phận nghiệp vụ làm, nên bấm Tạo yêu cầu nghiệp vụ. Hạn của phiếu vẫn tính tiếp trong lúc chờ.',marks:[['Chọn loại việc.',71.84,10.63,26.99,4],['Ghi rõ cần làm gì.',71.84,18.75,26.99,9.75]]}]},
+{id:'ban-hang',name:'Bán hàng',who:'Nguyễn Văn An',c:'var(--blue)',on:'light-dark(#fff,#0e1116)',steps:[
+ {img:'a1',t:'Bắt đầu từ Danh sách gọi của tôi',p:'Khách cần gọi sớm nhất nằm trên cùng. Cứ gọi lần lượt từ trên xuống.',marks:[['Danh sách này mở sẵn khi bạn đăng nhập.',4.52,20.25,10.63,2],['Hạn gọi lần đầu. Khách do quản lý giao tay không có hạn này nên nằm cuối danh sách: nhớ kéo xuống xem.',74.78,16.13,4.93,2]]},
+ {img:'a2',t:'Đọc lời giới thiệu trước khi gọi',p:'Mở khách tiềm năng của anh Nam rồi chọn thẻ Cơ hội.',marks:[['Nguồn: Được giới thiệu.',26.69,29.5,6.8,2],['Điều đồng nghiệp đã ghi: vay thêm 200 triệu để sửa nhà, gọi sau 9 giờ sáng.',26.1,53.5,34.24,2]]},
+ {img:'a3',t:'Ghi lại cuộc gọi',p:'Ở thẻ Xử lý, bấm Thêm mới dưới Các lần liên hệ. Ghi cả khi khách không nghe máy.',marks:[['Chọn kết quả cuộc gọi.',72,18.2,26.8,3.6],['Bấm Tạo để lưu.',91.69,96,7.43,3]]},
+ {img:'a4',t:'Giai đoạn tự đổi',p:'Lưu cuộc gọi xong, CRM tự chuyển khách từ Mới sang Đã liên hệ.',marks:[['Giai đoạn mới.',18.9,17.56,13,1.88],['Các cuộc gọi, kèm ghi chú và người gọi.',17.43,39,46,12]]},
+ {img:'a5',t:'Chuyển sang Đủ điều kiện',p:'Bấm nút mũi tên phải ở góc trên để mở biểu mẫu Chuyển giai đoạn.',marks:[['Chọn Đủ điều kiện.',71.84,14.25,26.99,4],['Nhập số tiền khách muốn vay. Bước này bắt buộc có số tiền.',71.84,22.38,26.99,3.75]]},
+ {img:'a5n',t:'Nộp hồ sơ',p:'Khách đồng ý làm hồ sơ thì chuyển tiếp một bước nữa.',marks:[['Chọn Nộp hồ sơ, rồi bấm Chuyển giai đoạn.',71.84,14.25,26.99,4]]},
+ {img:'a6',t:'Đánh dấu giấy tờ đã nhận',p:'Từ lúc nộp hồ sơ, CRM tạo sẵn danh sách giấy tờ cần có. Nhận được giấy nào thì bấm vào ô của giấy đó.',marks:[['Đúng là đã nhận, Sai là còn thiếu. Anh Nam còn thiếu hai giấy.',25.4,66.8,7.2,20.2]],jump:['quan-ly-4','Xem quản lý theo dõi giấy tờ']},
+ {img:'a7',t:'Nhìn toàn bộ cơ hội của mình',p:'Bảng Cơ hội của tôi xếp khách theo giai đoạn, kèm số tiền từng khách.',marks:[['Anh Nam đang ở cột Nộp hồ sơ, 200 triệu.',61.8,20.5,13.4,14.5]]}]},
+{id:'quan-ly',name:'Quản lý',who:'Trần Minh Quân',c:'var(--amber)',on:'#0c0d10',steps:[
+ {img:'m1',t:'Tìm khách chưa có người gọi',p:'Hai nhân viên khoản vay đều đã đủ số khách theo giới hạn, nên CRM không tự giao anh Nam cho ai.',marks:[['Mở Nhóm, rồi Khách tiềm năng chưa phân công.',4.52,42.75,10.4,2],['Khách mới nhất nằm trên cùng.',21.4,20.25,5.74,2]]},
+ {img:'m2',t:'Giao khách cho nhân viên',p:'Mở khách tiềm năng, bấm vào ô Chủ sở hữu và gõ tên nhân viên. Giao tay thì không có hạn gọi lần đầu, nên hãy báo cho nhân viên biết.',marks:[['Chọn An Nguyễn Văn.',27.87,42.92,7.05,2]],jump:['ban-hang-1','Xem nhân viên bán hàng nhận khách']},
+ {img:'m3',t:'Xem cơ hội của cả nhóm',p:'Bảng này có đủ khách của mọi nhân viên, xếp theo giai đoạn.',marks:[['Mở Cơ hội của nhóm: Khoản vay.',.59,34.5,15,3.5],['Anh Nam đã tới Nộp hồ sơ, do An phụ trách.',61.8,20.2,13.4,18.2]]},
+ {img:'m4',t:'Hồ sơ nào còn chờ giấy tờ',p:'Danh sách xếp hồ sơ chờ lâu nhất lên đầu, để bạn biết cần nhắc ai.',marks:[['Mở Chờ giấy tờ.',.59,57,15,3.5],['Hồ sơ của anh Nam vừa vào danh sách.',18,52.2,60,4]]},
+ {img:'m5',t:'Báo cáo bán hàng',p:'Chọn kỳ, nhóm, nhân viên, nguồn hoặc sản phẩm ở hàng trên cùng. Nút Xuất CSV cho tệp mở được bằng Excel.',marks:[['Mở Báo cáo bán hàng.',.59,60.75,15,3.5],['Bao nhiêu khách đi tới từng giai đoạn.',17.43,22.5,8.74,2.5],['Khách được gọi lần đầu nhanh hay chậm, theo nguồn.',17.43,54.13,14.61,2.5]]},
+ {img:'m6',t:'Báo cáo chăm sóc khách hàng',p:'Tỷ lệ phiếu đóng đúng hạn, và các phiếu đang mở đã chờ bao lâu.',marks:[['Mở Báo cáo chăm sóc khách hàng.',.59,64.5,15,3.5],['Loại phiếu nào hay trễ.',17.43,20.5,18.21,2.5],['Nhân viên nào đang cần hỗ trợ.',17.43,55.75,18.28,2.5]]},
+ {img:'m7',t:'Sổ khiếu nại',p:'Mọi khiếu nại ở một chỗ, mới nhất lên đầu, kèm nguyên nhân và kết quả xử lý.',marks:[['Mở Sổ khiếu nại.',.59,68.25,15,3.5],['Danh sách đã lọc sẵn, chỉ gồm khiếu nại.',25.6,11.4,8.6,3.2]]}]}];
+// The customer's route: lane 0 service, 1 manager, 2 sales.
+const ROUTE=[[0,'cham-soc-2','Khách hỏi lãi suất','Long mở phiếu'],[0,'cham-soc-5','Giới thiệu','Long chuyển bán hàng'],[1,'quan-ly-2','Giao khách','Quân chọn An'],[2,'ban-hang-3','Gọi khách','An ghi kết quả'],[2,'ban-hang-6','Nộp hồ sơ','Vay 200 triệu'],[1,'quan-ly-4','Theo dõi','Quân xem giấy tờ']];
+const LANE=['var(--red)','var(--amber)','var(--blue)'],$=i=>document.getElementById(i),go=h=>{location.hash=h};
+let role=ROLES[0],at=0;
+const map=$('map');
+ROUTE.forEach(([,h,t,s])=>{const b=document.createElement('button');b.type='button';b.innerHTML=`${t}<small>${s}</small>`;b.onclick=()=>{go(h);$('tabs').scrollIntoView({block:'start'})};map.append(b)});
+function draw(){
+  const w=map.clientWidth,tall=w<760,n=ROUTE.length,step=tall?62:(w-150)/(n-1);
+  map.style.height=(tall?n*62:232)+'px';
+  const pt=ROUTE.map(([l],i)=>tall?[16+l*26,30+i*step]:[16+i*step,28+l*66]);
+  let s='';
+  for(let i=0;i<n-1;i++){const[x,y]=pt[i],[X,Y]=pt[i+1],a=ROUTE[i][0],b=ROUTE[i+1][0];
+    const d=tall?Math.abs(X-x):Math.abs(Y-y),mx=tall?[x,Y-d-8]:[X-d-8,y],my=tall?[X,Y-8]:[X-8,Y];
+    s+=`<path d="M${x} ${y}L${mx}" stroke="${LANE[a]}"/>`+(a===b?`<path d="M${mx}L${X} ${Y}" stroke="${LANE[a]}"/>`:`<path d="M${mx}L${my}L${X} ${Y}" stroke="${LANE[b]}"/>`)}
+  map.firstElementChild.innerHTML=`<g fill="none" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">${s}</g>`+pt.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="10" fill="var(--bg)" stroke="var(--ink)" stroke-width="5"/>`).join('');
+  map.querySelectorAll('button').forEach((b,i)=>{const[x,y]=pt[i];b.style.cssText=tall?`left:96px;top:${y-24}px;text-align:left`:`left:${x-14}px;top:${y+14}px;width:${Math.min(step-22,170)}px;text-align:left`});
+}
+function show(){
+  const m=/^([a-z-]+)-(\d+)$/.exec(location.hash.slice(1));
+  role=m&&ROLES.find(r=>r.id===m[1])||ROLES[0];at=m?Math.min(Math.max(m[2]-1,0),role.steps.length-1):0;
+  const s=role.steps[at],main=document.querySelector('main');
+  main.style.setProperty('--c',role.c);main.style.setProperty('--on',role.on);
+  [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-selected',ROLES[i]===role));
+  $('stops').innerHTML=role.steps.map((x,i)=>`<button type="button" aria-label="Bước ${i+1}: ${x.t}" title="${x.t}" ${i===at?'aria-current="step"':''}><span>${i+1}</span></button>`).join('');
+  [...$('stops').children].forEach((b,i)=>b.onclick=()=>go(`${role.id}-${i+1}`));
+  $('title').textContent=s.t;$('body').textContent=s.p;
+  $('marks').innerHTML=s.marks.map((k,i)=>`<li><span class="n">${i+1}</span><span>${k[0]}</span></li>`).join('');
+  $('in').innerHTML=`<img src="img/${s.img}.webp" width="2040" height="1200" alt="Màn hình: ${s.t}">`+s.marks.map(([,l,t,w,h],i)=>`<div class="box" style="left:${Math.max(l-.6,.1)}%;top:${Math.max(t-.5,.2)}%;width:${Math.min(w+1.2,99.8-Math.max(l-.6,.1))}%;height:${Math.min(h+1,99.7-Math.max(t-.5,.2))}%"><span class="n${l+w>95||h===2.5?' l':''}">${i+1}</span></div>`).join('');
+  const j=$('jump');j.hidden=!s.jump;if(s.jump){const to=ROLES.find(r=>s.jump[0].startsWith(r.id));j.textContent=s.jump[1];j.style.cssText=`--jc:${to.c};--jo:${to.on}`;j.onclick=()=>go(s.jump[0])}
+  $('prev').disabled=!at;
+  const last=at===role.steps.length-1,nx=ROLES[ROLES.indexOf(role)+1];
+  $('next').textContent=last&&nx?`Sang ${nx.name}`:'Tiếp theo';$('next').disabled=last&&!nx;
+  const k=s.marks[s.marks.length-1],box=$('shot');box.scrollLeft=(k[1]+k[3]/2)/100*$('in').offsetWidth-box.clientWidth/2;
+  const n=role.steps[at+1];if(n)new Image().src=`img/${n.img}.webp`;
+}
+const move=d=>{const i=at+d;if(i<0)return;if(i<role.steps.length)go(`${role.id}-${i+1}`);else{const nx=ROLES[ROLES.indexOf(role)+1];if(nx)go(nx.id+'-1')}};
+$('tabs').innerHTML=ROLES.map(r=>`<button type="button" role="tab" style="--c:${r.c};--on:${r.on}">${r.name}<small>${r.who}</small></button>`).join('');
+[...$('tabs').children].forEach((b,i)=>b.onclick=()=>go(ROLES[i].id+'-1'));
+$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);
+addEventListener('keydown',e=>{if(e.target.id==='shot'||e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='ArrowRight')move(1);if(e.key==='ArrowLeft')move(-1)});
+addEventListener('hashchange',show);const mapSize=new ResizeObserver(draw);mapSize.observe(map);
+show();
+}</script></body></html>

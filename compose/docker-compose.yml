@@ -1,0 +1,108 @@
+# Finance CRM MVP stack. Based on Twenty's official packages/twenty-docker/docker-compose.yml
+# at the pinned TAG, trimmed to what the MVP uses (no OAuth, email or S3).
+name: crm
+
+x-twenty-env: &twenty-env
+  PG_DATABASE_URL: postgres://${PG_DATABASE_USER:-postgres}:${PG_DATABASE_PASSWORD:?set in compose/.env}@db:5432/${PG_DATABASE_NAME:-default}
+  SERVER_URL: ${SERVER_URL:-http://localhost:3000}
+  REDIS_URL: redis://redis:6379
+  STORAGE_TYPE: local
+  ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set in compose/.env}
+  APP_SECRET: ${APP_SECRET:?set in compose/.env}
+  # Twenty's API rate limits default to 100 requests a minute, too few for ETL batches and the
+  # seed. The facade is the only API caller and is itself behind per-caller keys.
+  API_RATE_LIMITING_SHORT_LIMIT: 1000
+  API_RATE_LIMITING_SHORT_TTL_IN_MS: 1000
+  API_RATE_LIMITING_LONG_LIMIT: 30000
+  API_RATE_LIMITING_LONG_TTL_IN_MS: 60000
+  API_RATE_LIMITING_LIMIT: 30000
+  API_RATE_LIMITING_TTL_IN_MS: 60000
+  # Our own App's calls, 500 a minute by default: routing one Lead takes about 9, so a burst of
+  # more than about 55 a minute would leave Leads without an owner.
+  APPLICATION_API_RATE_LIMITING_LIMIT: 30000
+  APPLICATION_API_RATE_LIMITING_TTL_IN_MS: 60000
+  # App code (logic functions, workflow code steps) runs in a child process under Node's
+  # permission model, with no server secrets in its environment (spike S9, ADR 0010).
+  LOGIC_FUNCTION_TYPE: ${LOGIC_FUNCTION_TYPE:-LOCAL}
+  # Where App code calls Twenty's API from. Cron and record-event triggers run in the worker, where
+  # SERVER_URL (localhost) is not the server; without this they fail with "fetch failed".
+  SERVER_INTERNAL_URL: http://server:3000
+
+services:
+  server:
+    image: twentycrm/twenty:${TAG:?pin TAG in compose/.env}
+    stop_grace_period: 120s
+    volumes:
+      - server-local-data:/app/packages/twenty-server/.local-storage
+    ports:
+      - "${TWENTY_PORT:-3000}:3000"
+    environment:
+      <<: *twenty-env
+      NODE_PORT: 3000
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: curl --fail http://localhost:3000/healthz
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  worker:
+    image: twentycrm/twenty:${TAG:?pin TAG in compose/.env}
+    command: ["yarn", "worker:prod"]
+    volumes:
+      - server-local-data:/app/packages/twenty-server/.local-storage
+    environment:
+      <<: *twenty-env
+      DISABLE_DB_MIGRATIONS: "true"
+      DISABLE_CRON_JOBS_REGISTRATION: "true"
+    depends_on:
+      db: { condition: service_healthy }
+      server: { condition: service_healthy }
+    restart: unless-stopped
+
+  facade:
+    build: ../facade
+    image: finance-crm/facade:local
+    ports:
+      - "${FACADE_PORT:-3100}:8080"
+    environment:
+      PORT: 8080
+      TWENTY_URL: http://server:3000
+      FACADE_API_KEYS: ${FACADE_API_KEYS:?set in compose/.env}
+      # Created by `make apply` in compose/workspace.env; empty before that, and /health says so.
+      TWENTY_API_KEY: ${TWENTY_INTEGRATION_API_KEY:-}
+    depends_on:
+      server: { condition: service_healthy }
+    restart: unless-stopped
+
+  db:
+    image: postgres:16
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: ${PG_DATABASE_NAME:-default}
+      POSTGRES_USER: ${PG_DATABASE_USER:-postgres}
+      POSTGRES_PASSWORD: ${PG_DATABASE_PASSWORD:?set in compose/.env}
+    healthcheck:
+      test: pg_isready -U ${PG_DATABASE_USER:-postgres} -h localhost -d postgres
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    command: ["--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  server-local-data:
